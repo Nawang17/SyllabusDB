@@ -3,6 +3,12 @@ const fields = value => Object.fromEntries(Object.entries(value).map(([key,value
 export function installFixtures() {
   const original = globalThis.fetch
   const documents = new Map([
+    ['colleges/hunter-college', { name: 'Hunter College' }],
+    ['colleges/hunter-college/courses/STAT 213', { code: 'STAT 213', approved: true }],
+    ['colleges/hunter-college/courses/opaque-parent', { code: 'STAT 214', approved: true }],
+    ['colleges/hunter-college/courses/opaque-parent/syllabi/public', { approved: true }],
+    ['colleges/hunter-college/courses/STAT215', { approved: true }],
+    ['colleges/hunter-college/courses/STAT215/syllabi/public', { approved: true }],
     ['colleges/test-college', { name: 'Test College', city: 'New York', state: 'NY', aliases: ['test-alias'], approvedSyllabiTotal: 2 }],
     ['colleges/test-college/courses/CS-GY 9215', { code: 'CS-GY 9215', title: 'Distributed Systems', approved: true, approvedSyllabiCount: 2 }],
     ['colleges/test-college/courses/ART 101', { code: 'ART 101', title: 'Painting', approved: true, approvedSyllabiCount: 5 }],
@@ -14,6 +20,11 @@ export function installFixtures() {
     ['colleges/test-college/courses/CS-GY 9215/syllabi/minimal/helpfulStats/total', { count:1 }],
     ['colleges/test-college/courses/CS-GY 9215/syllabi/pending', { approved: false, professor: 'PRIVATE_PENDING' }],
     ['colleges/test-college/courses/legacy-code/syllabi/orphan', { approved: true, term: 'Spring' }],
+    ['colleges/test-college/courses/CS-GY9215/syllabi/orphan', { approved: true, term: 'Spring' }],
+    ['colleges/test-college/courses/2D 102/syllabi/orphan', { approved: true, term: 'Spring' }],
+    ['colleges/test-college/courses/R&D 101/syllabi/orphan', { approved: true, term: 'Spring' }],
+    ['colleges/test-college/courses/ART102', { approved: false, code: 'PRIVATE_METADATA 999' }],
+    ['colleges/test-college/courses/ART102/syllabi/orphan', { approved: true, term: 'Spring' }],
   ])
   const calls = []
   for (let index = 0; index < 101; index++) documents.set(`colleges/pagination-${String(index).padStart(3,'0')}`, { name: `Pagination College ${index}`, approved: true })

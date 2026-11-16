@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useHydrated } from '@tanstack/react-router'
-import { Link, useLocation } from '../lib/navigation'
+import { Link } from '../lib/navigation'
 import { normalizeCourseCode, courseCodeMatches } from '../utils/courseCode'
 import { collegePath, subjectPath, coursePath, syllabusPath } from '../lib/seo'
 import SyllabusViewerPage from '../pages/Subjects/SyllabusViewerPage'
@@ -11,11 +11,8 @@ import { Button } from './ui/button'
 import CollegeCourseBrowser from './CollegeCourseBrowser'
 import CourseSyllabusCard from './CourseSyllabusCard'
 export default function PublicPage({ data, params }) {
-  const location = useLocation()
   const hydrated = useHydrated()
-  const [search, setSearch] = useState(() => new URLSearchParams(location.search).get('course') || '')
-  const previousSearch = useRef(location.search)
-  useEffect(() => { if (previousSearch.current !== location.search) { previousSearch.current = location.search; setSearch(new URLSearchParams(location.search).get('course') || '') } }, [location.search])
+  const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(50)
   const { college, subjects, courses = [], course, syllabi = [], syllabus } = data
   if (syllabus) return <SyllabusViewerPage key={syllabus.id} initialData={data} />

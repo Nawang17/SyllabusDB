@@ -1,6 +1,7 @@
 import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import { getPublicPage } from '../lib/public-loader'
-import { canonicalPath, publicHead } from '../lib/seo'
+import { canonicalPath, coursePath, publicHead } from '../lib/seo'
+import { legacyCourseRedirect } from '../lib/legacy-course'
 import PublicPage from '../components/PublicPage'
 export const Route = createFileRoute('/college/$collegeId_/subject/$subject')({
   loaderDeps: ({ search }) => search,
@@ -8,6 +9,8 @@ export const Route = createFileRoute('/college/$collegeId_/subject/$subject')({
     const data = await getPublicPage({ data: params })
     if (!data) throw notFound()
     const canonical = canonicalPath(data, params)
+    const legacy = legacyCourseRedirect(data, location.searchStr, { course: coursePath, subject: canonical })
+    if (legacy) throw redirect(legacy)
     if (decodeURIComponent(canonical) !== decodeURIComponent(location.pathname)) throw redirect({ href: canonical + location.searchStr, statusCode: 301 })
     return { ...data, hasSearch: Boolean(location.searchStr) }
   },

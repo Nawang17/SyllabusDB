@@ -137,15 +137,28 @@ test('helpful sign-in dialog handles keyboard focus and reviews', async ({ page 
   await expect(helpful).toBeFocused()
 })
 
-test('legacy subject search survives course navigation and history', async ({ page }) => {
+test('legacy subject URL opens the current course page', async ({ page }) => {
   await page.goto('/college/test-college/subject/CS-GY?course=CS-GY9215')
   await expect(page.getByLabel('Color theme')).toBeEnabled()
-  await expect(page.getByRole('searchbox')).toHaveValue('CS-GY9215')
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content','noindex, follow')
-  await page.getByRole('link',{ name:/CS-GY 9215 Distributed Systems/ }).click()
+  await expect(page).toHaveURL(new RegExp(course.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'))
+  await expect(page.getByRole('searchbox')).toHaveValue('')
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(1)
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content','index, follow')
   await expect(page.getByRole('heading',{ name:'Published syllabi' })).toBeVisible()
-  await page.goBack()
-  await expect(page.getByRole('searchbox')).toHaveValue('CS-GY9215')
+})
+
+test('orphan syllabus URLs redirect from known ancestry and reject unknown subjects', async ({ page }) => {
+  const canonical = '/college/test-college/subject/CS-GY/course/CS-GY9215/syllabus/orphan'
+  await page.goto('/college/test-alias/subject/WRONG/course/CS-GY9215/syllabus/orphan')
+  await expect(page).toHaveURL(`http://127.0.0.1:4175${canonical}`)
+  await expect(page.getByRole('heading', { name:/CS-GY 9215/ })).toBeVisible()
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(1)
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href',`https://syllabusdb.com${canonical}`)
+  await page.reload()
+  await expect(page.getByRole('heading', { name:/CS-GY 9215/ })).toBeVisible()
+  const missing = await page.goto('/college/test-college/subject/OTHER/course/legacy-code/syllabus/orphan')
+  expect(missing.status()).toBe(404)
+  await expect(page.getByRole('heading', { name:'Page not found' })).toBeVisible()
 })
 
 test('syllabus rows show compact document icons and open the on-site reader', async ({ page }) => {

@@ -7,8 +7,8 @@ export const coursePath = (id, subject, course) => `${subjectPath(id, subject)}/
 export const syllabusPath = (id, subject, course, syllabus) => `${coursePath(id, subject, course)}/syllabus/${encodeURIComponent(syllabus)}`
 export function canonicalPath(data, params) {
   const { college, course, syllabus } = data
-  const subject = course?.code ? extractSubject(course.code) : (params.subject || '').toUpperCase()
-  if (syllabus) return syllabusPath(college.id, subject, params.courseId, syllabus.id)
+  const subject = data.subject || (course ? extractSubject(course.code || course.id) : (params.subject || '').toUpperCase())
+  if (syllabus) return syllabusPath(college.id, subject, course.id, syllabus.id)
   if (course) return coursePath(college.id, subject, course.id)
   if (params.subject) return subjectPath(college.id, params.subject.toUpperCase())
   return collegePath(college.id)

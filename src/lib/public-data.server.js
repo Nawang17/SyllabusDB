@@ -1,5 +1,6 @@
 // No Admin SDK, auth cookies, or service account: all requests obey anonymous Firestore rules.
 import { extractSubject, normalizeCourseCode } from '../utils/courseCode.js'
+import { syllabusSubject } from '../utils/syllabusSubject.js'
 const fields = {
   colleges: ['name','nickname','city','state','image_url','slug','aliases','approved','approvedSyllabiTotal'],
   courses: ['code','title','name','approved','approvedSyllabiCount'],
@@ -89,9 +90,13 @@ export async function loadPublic(params) {
   if (params.syllabusId) {
     const syllabus = await getRecord([...base, 'courses', params.courseId, 'syllabi', params.syllabusId])
     if (!syllabus || syllabus.approved !== true) return null
-    // Optional parent metadata must not make a public syllabus inaccessible.
+    // The exact read above verifies college/course/syllabus ancestry. Missing
+    // parent metadata is OK only when that ancestry establishes the subject.
     const course = await getRecord([...base, 'courses', params.courseId])
-    return { college, course: course?.approved === true ? course : { id: params.courseId }, syllabus }
+    const publicCourse = course?.approved === true ? course : { id: params.courseId }
+    const subject = syllabusSubject(publicCourse)
+    if (!subject) return null
+    return { college, course: publicCourse, syllabus, subject }
   }
   if (params.courseId) {
     const course = await getRecord([...base, 'courses', params.courseId])
