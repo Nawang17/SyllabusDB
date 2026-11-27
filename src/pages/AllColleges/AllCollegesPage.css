@@ -159,6 +159,28 @@
   background: var(--card);
 }
 
+.all-colleges-page .acp-college-details {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.all-colleges-page .acp-college-thumbnail {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  background: var(--muted);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.all-colleges-page .acp-college-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .all-colleges-page .acp-college-info {
   display: flex;
   flex-direction: column;

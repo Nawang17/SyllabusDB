@@ -6,6 +6,7 @@ import { IconSearch, IconChevronRight } from "@tabler/icons-react";
 import { db } from "../../../firebaseConfig";
 import { publicHomeColleges } from "../../utils/homeColleges.js";
 import { filterCollegeDirectory } from "../../utils/collegeDirectory.js";
+import defaultCollegeImage from "../../assets/college_illustration.jpg";
 import "./AllCollegesPage.css";
 
 export default function AllCollegesPage({ initialColleges }) {
@@ -42,7 +43,7 @@ export default function AllCollegesPage({ initialColleges }) {
     return () => { active = false; };
   }, [retry, initialColleges]);
 
-  const filtered = useMemo(() => filterCollegeDirectory(colleges, { search }), [colleges, search]);
+  const filtered = useMemo(() => filterCollegeDirectory(colleges, { search, sort: "uploads" }), [colleges, search]);
   const hasFilters = !!search.trim();
 
   const resetFilters = () => {
@@ -101,9 +102,27 @@ export default function AllCollegesPage({ initialColleges }) {
                     {filtered.map((college) => (
                       <li key={college.id}>
                         <Link className="acp-college-card" to={`/college/${encodeURIComponent(college.id)}`}>
-                          <span className="acp-college-info">
-                            <span className="acp-college-name">{college.name}</span>
-                            {[college.city, college.state].filter(Boolean).length > 0 && <span className="acp-college-city">{[college.city, college.state].filter(Boolean).join(", ")}</span>}
+                          <span className="acp-college-details">
+                            <span className="acp-college-thumbnail" aria-hidden="true">
+                              <img
+                                className="acp-college-image"
+                                src={college.image_url.trim() || defaultCollegeImage}
+                                alt=""
+                                width="40"
+                                height="40"
+                                loading="lazy"
+                                decoding="async"
+                                onError={({ currentTarget }) => {
+                                  if (currentTarget.getAttribute("src") !== defaultCollegeImage) {
+                                    currentTarget.src = defaultCollegeImage;
+                                  }
+                                }}
+                              />
+                            </span>
+                            <span className="acp-college-info">
+                              <span className="acp-college-name">{college.name}</span>
+                              {[college.city, college.state].filter(Boolean).length > 0 && <span className="acp-college-city">{[college.city, college.state].filter(Boolean).join(", ")}</span>}
+                            </span>
                           </span>
                           <span className="acp-upload-count">{college.uploads.toLocaleString()} {college.uploads === 1 ? "syllabus" : "syllabi"}</span>
                           <IconChevronRight size={18} aria-hidden="true" className="acp-chevron" />
