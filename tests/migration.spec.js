@@ -8,6 +8,30 @@ test.beforeEach(async ({ page }) => {
   // Prevent fixture runs from making requests to real Firebase or the separate backend.
   await page.route(/https:\/\/(?!127\.0\.0\.1|localhost)/, route => route.abort())
 })
+test('college request requires a checked name and a syllabus PDF', async ({ page }) => {
+  await page.goto('/requestcollege')
+  const form = page.locator('form.request-form')
+  await expect(form.getByRole('textbox')).toHaveCount(1)
+  const continueButton = form.getByRole('button', { name: 'Continue to syllabus upload' })
+  await expect(continueButton).toBeDisabled()
+  await form.getByRole('textbox', { name: /College name/ }).fill('Example College')
+  await expect(continueButton).toBeDisabled()
+
+  await page.goto('/uploadSyllabus?requestedCollege=Example%20College')
+  await expect(page.getByRole('textbox', { name: 'College', exact: true })).toHaveValue('Example College')
+  await page.getByRole('combobox', { name: /Course code/ }).fill('CSCI 12700')
+  await page.getByRole('textbox', { name: /Course name/ }).fill('Computer Science')
+  await page.getByRole('textbox', { name: /Professor/ }).fill('Jane Smith')
+  await page.getByRole('button', { name: 'Review upload' }).click()
+  await expect(page.getByRole('alert')).toContainText(/PDF/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'syllabus.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7'),
+  })
+  await page.getByRole('button', { name: 'Review upload' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Example College')
+  await expect(page.getByRole('button', { name: 'Submit college and syllabus' })).toBeEnabled()
+})
 test('homepage remains interactive when the animated syllabus counter mounts', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))

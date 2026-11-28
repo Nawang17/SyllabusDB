@@ -1,6 +1,9 @@
 import { syllabusFileError, syllabusDetailsError } from "../../utils/uploadValidation.js";
 import { normalizeCourseCode } from "../../utils/courseCode.js";
 import { useState, useEffect, useRef } from "react";
+import { useSearch } from "@tanstack/react-router";
+import { generateCollegeId } from "../../utils/adminCollegeEdit.js";
+import { createCollegeRequest, validateCollegeRequest } from "../../utils/collegeRequest.js";
 import { db, storage } from "../../../firebaseConfig";
 import {
   doc,
@@ -10,8 +13,10 @@ import {
   getDocs,
   query,
   where,
+  runTransaction,
+  serverTimestamp,
 } from "firebase/firestore";
-import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
+import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from "firebase/storage";
 import { useNavigate, useParams } from "../../lib/navigation.jsx";
 import "./UploadSyllabusPage.css";
 import {
@@ -42,10 +47,16 @@ export default function UploadSyllabus() {
     return unsubscribe;
   }, [auth]);
   const { collegeName } = useParams();
+  const requestedName = useSearch({ strict: false, select: (search) => search.requestedCollege });
+  const request = typeof requestedName === "string" ? validateCollegeRequest(requestedName) : null;
+  const requestedCollege = request && !request.errors.name ? request.details : null;
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
-  const [collegeId, setCollegeId] = useState(collegeName || "");
+  const [existingCollegeId, setCollegeId] = useState(collegeName || "");
+  const collegeId = requestedCollege ? generateCollegeId(requestedCollege.name) : existingCollegeId;
+  const isCollegeRequest = !!requestedCollege;
+  const submittingRef = useRef(false);
   const [colleges, setColleges] = useState([]);
   const [courseCode, setCourseCode] = useState("");
   const [courseTitle, setCourseTitle] = useState("");
@@ -83,19 +94,24 @@ export default function UploadSyllabus() {
   }, []);
 
   useEffect(() => {
+    if (isCollegeRequest) return;
     let active = true;
     setLoadingColleges(true);
     setCollegeLoadError("");
     getDocs(collection(db, "colleges")).then((snapshot) => {
       if (!active) return;
-      setColleges(snapshot.docs.filter((item) => item.data().approved !== false)
+      setColleges(snapshot.docs
         .map((item) => ({ id: item.id, name: item.data().name || item.id }))
         .sort((a, b) => a.name.localeCompare(b.name)));
     }).catch(() => {
       if (active) setCollegeLoadError("Couldn't load colleges.");
     }).finally(() => { if (active) setLoadingColleges(false); });
     return () => { active = false; };
-  }, [reloadColleges]);
+  }, [isCollegeRequest, reloadColleges]);
+
+  useEffect(() => {
+    setCollegeId(collegeName || "");
+  }, [collegeName]);
 
   useEffect(() => {
     setCourseCode("");
@@ -105,7 +121,7 @@ export default function UploadSyllabus() {
   useEffect(() => {
     setCourseOptions([]);
     setCourseLoadError("");
-    if (!collegeId) { setLoadingCourses(false); return; }
+    if (!collegeId || isCollegeRequest) { setLoadingCourses(false); return; }
     let active = true;
     setLoadingCourses(true);
     getDocs(query(collection(db, "colleges", collegeId, "courses"), where("approved", "==", true)))
@@ -115,7 +131,7 @@ export default function UploadSyllabus() {
         if (active) setCourseLoadError("Course suggestions are unavailable. You can still enter a course.");
       }).finally(() => { if (active) setLoadingCourses(false); });
     return () => { active = false; };
-  }, [collegeId, reloadCourses]);
+  }, [collegeId, isCollegeRequest, reloadCourses]);
 
   const existingCourse = courseOptions.find((course) => normalizeCourseCode(course.code) === normalizeCourseCode(courseCode));
   useEffect(() => {
@@ -131,7 +147,7 @@ export default function UploadSyllabus() {
   }
 
   const selectedCollegeName =
-    colleges.find((college) => college.id === collegeId)?.name || "";
+    requestedCollege?.name || colleges.find((college) => college.id === collegeId)?.name || "";
 
   const ratingLabel = {
     0: "No rating yet",
@@ -166,22 +182,31 @@ export default function UploadSyllabus() {
     if (error && fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const detailsError = () => syllabusDetailsError({ collegeId, courseCode, courseTitle, professor, term, year });
+  function finishUpload() {
+    setShowSuccessModal(false);
+    resetForm();
+    if (isCollegeRequest) void navigate("/uploadSyllabus", { replace: true });
+  }
+
+  const validationError = () => syllabusDetailsError({ collegeId, courseCode, courseTitle, professor, term, year })
+    || (selectedCollegeName ? "" : "Choose an available college.") || syllabusFileError(pdfFile);
   const handleSubmit = (event) => {
     event.preventDefault();
-    const error = detailsError() || (selectedCollegeName ? "" : "Choose an available college.") || syllabusFileError(pdfFile);
+    const error = validationError();
     setUploadError(error);
     if (!error) setShowReviewModal(true);
   };
 
   const handleSubmitUpload = async () => {
-    if (isSubmitting) return;
-    const validationError = detailsError() || syllabusFileError(pdfFile);
-    if (validationError) { setUploadError(validationError); return; }
+    if (submittingRef.current) return;
+    const error = validationError();
+    if (error) { setUploadError(error); return; }
+    submittingRef.current = true;
     setUploadError("");
     setUploadProgress(0);
     setIsSubmitting(true);
 
+    let uploadedFile;
     try {
       await auth.authStateReady();
       let user = auth.currentUser;
@@ -239,9 +264,20 @@ export default function UploadSyllabus() {
         where("approved", "==", true),
       );
 
-      const existingSnapshot = await getDocs(existingQuery);
+      const collegeRef = doc(db, "colleges", collegeId);
+      const collegeSnapshot = await getDoc(collegeRef);
+      if (requestedCollege && collegeSnapshot.exists()) {
+        setUploadError("This college already exists. Select it in the regular upload form.");
+        return;
+      }
+      if (!requestedCollege && (!collegeSnapshot.exists() || collegeSnapshot.data().deleting)) {
+        setUploadError("This college is currently unavailable.");
+        return;
+      }
 
-      if (!existingSnapshot.empty) {
+      const existingSnapshot = requestedCollege ? null : await getDocs(existingQuery);
+
+      if (existingSnapshot && !existingSnapshot.empty) {
         setUploadError(
           "A syllabus for this course, term, year, and professor already exists.",
         );
@@ -249,7 +285,7 @@ export default function UploadSyllabus() {
         return;
       }
 
-      const filePath = `syllabi/${collegeId}/${cleanedCourseCode}/${Date.now()}-${pdfFile.name}`;
+      const filePath = `syllabi/${collegeId}/${cleanedCourseCode}/${crypto.randomUUID()}-${pdfFile.name}`;
       const storageRef = ref(storage, filePath);
 
       await new Promise((resolve, reject) => {
@@ -258,6 +294,7 @@ export default function UploadSyllabus() {
           setUploadProgress(Math.round(snapshot.bytesTransferred / snapshot.totalBytes * 100));
         }, reject, resolve);
       });
+      uploadedFile = storageRef;
       const pdfUrl = await getDownloadURL(storageRef);
 
       const courseRef = doc(
@@ -268,26 +305,9 @@ export default function UploadSyllabus() {
         cleanedCourseCode,
       );
 
-      const courseSnap = await getDoc(courseRef);
-
-      if (!courseSnap.exists()) {
-        await setDoc(courseRef, {
-          code: cleanedCourseCode,
-          title: cleanedCourseTitle,
-          approved: false,
-        });
-      }
-
-      const syllabusRef = collection(
-        db,
-        "colleges",
-        collegeId,
-        "courses",
-        cleanedCourseCode,
-        "syllabi",
-      );
-
-      await setDoc(doc(syllabusRef), {
+      const course = { code: cleanedCourseCode, title: cleanedCourseTitle, approved: false };
+      const syllabusRef = doc(collection(courseRef, "syllabi"));
+      const syllabus = {
         professor: cleanedProfessor,
         term,
         year: Number(year),
@@ -298,10 +318,40 @@ export default function UploadSyllabus() {
         createdAt: Timestamp.now(),
         rating: rating || null,
         ...(cleanedExperience ? { experience_text: cleanedExperience } : {}),
-      });
+      };
+
+      if (requestedCollege) {
+        const result = await runTransaction(db, (transaction) => createCollegeRequest(transaction, collegeRef, requestedCollege, {
+          owner: uid, createdAt: serverTimestamp(), courseRef, course, syllabusRef, syllabus,
+        }));
+        if (!result.created) {
+          setUploadError("This college already exists. Select it in the regular upload form.");
+          return;
+        }
+      } else {
+        await runTransaction(db, async (transaction) => {
+          const currentCollege = await transaction.get(collegeRef);
+          const currentCourse = await transaction.get(courseRef);
+          if (!currentCollege.exists() || currentCollege.data().deleting) {
+            throw new Error("This college is currently unavailable.");
+          }
+          if (!currentCourse.exists()) transaction.set(courseRef, course);
+          transaction.set(syllabusRef, syllabus);
+        });
+      }
+      uploadedFile = null;
+
+      if (requestedCollege) {
+        void fetch("https://syllabusdbserver-agza.onrender.com/notify-college-request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ collegeName: requestedCollege.name, location: "" }),
+          keepalive: true,
+        }).catch((error) => console.error("College request saved; notification failed:", error));
+      }
 
       // A notification failure must not report a successfully saved upload as failed.
-      await fetch("https://syllabusdbserver-agza.onrender.com/notify-upload", {
+      void fetch("https://syllabusdbserver-agza.onrender.com/notify-upload", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -311,6 +361,7 @@ export default function UploadSyllabus() {
           courseCode: `${cleanedCourseCode} - ${cleanedCourseTitle}`,
           hasExperience: !!cleanedExperience,
         }),
+        keepalive: true,
       }).catch((error) => console.error("Upload saved; notification failed:", error));
 
       setShowReviewModal(false);
@@ -319,6 +370,10 @@ export default function UploadSyllabus() {
       console.error("Upload failed:", err);
       setUploadError("Upload failed. Please try again.");
     } finally {
+      if (uploadedFile) {
+        await deleteObject(uploadedFile).catch((error) => console.error("Could not remove unsubmitted PDF:", error));
+      }
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -331,7 +386,11 @@ export default function UploadSyllabus() {
         <fieldset className="upload-fields" disabled={isSubmitting}>
           <section className="upload-section" aria-labelledby="class-details-title">
             <h2 id="class-details-title"><span className="upload-step">1</span>Class details</h2>
-            <Select
+            {requestedCollege ? <div className="upload-native-field">
+              <label htmlFor="upload-requested-college">College</label>
+              <input className="upload-text-input" id="upload-requested-college" value={requestedCollege.name} readOnly />
+              <p className="upload-field-note">Submit this syllabus to send your college request for review.</p>
+            </div> : <><Select
               label="College" required searchable size="md" radius="md"
               data={colleges.map((college) => ({ value: college.id, label: college.name }))}
               value={collegeId || null} onChange={setCollegeId}
@@ -340,6 +399,7 @@ export default function UploadSyllabus() {
             />
             {collegeLoadError && <div className="upload-inline-error" role="alert">{collegeLoadError}<button type="button" onClick={() => setReloadColleges((value) => value + 1)}>Try again</button></div>}
             {!loadingColleges && !collegeLoadError && <button type="button" className="upload-text-link upload-request" onClick={() => navigate("/requestcollege")}>College missing? Request it</button>}
+            </>}
             <div className="upload-course-grid">
               <Autocomplete
                 label="Course code" required size="md" radius="md"
@@ -404,7 +464,7 @@ export default function UploadSyllabus() {
         </fieldset>
         {uploadError && <div className="upload-error" role="alert">{uploadError}</div>}
         <p className="upload-terms">By uploading, you agree to our <button type="button" onClick={openG}>Guidelines</button> and <button type="button" onClick={openTOS}>Terms of Service</button>.</p>
-        <Button type="submit" size="md" radius="md" fullWidth disabled={isSubmitting || loadingColleges || !!collegeLoadError}>Review upload</Button>
+        <Button type="submit" size="md" radius="md" fullWidth disabled={isSubmitting || (!isCollegeRequest && (loadingColleges || !!collegeLoadError))}>Review upload</Button>
       </form>
 
       <Modal opened={showReviewModal} onClose={() => !isSubmitting && setShowReviewModal(false)} title="Review your upload" centered size="lg" closeOnClickOutside={!isSubmitting} closeOnEscape={!isSubmitting} withCloseButton={!isSubmitting} classNames={{ body: "upload-dialog", title: "upload-dialog-title" }}>
@@ -419,12 +479,12 @@ export default function UploadSyllabus() {
         </dl>
         {uploadError && <div className="upload-error" role="alert">{uploadError}</div>}
         {isSubmitting && <div className="upload-progress" role="status"><Progress value={uploadProgress} aria-label="PDF upload progress" /><p>{uploadProgress === 100 ? "Saving your upload..." : `Uploading PDF: ${uploadProgress}%`}</p></div>}
-        <p className="upload-dialog-note">Your syllabus will be reviewed before publishing.</p>
-        <div className="upload-dialog-actions"><Button variant="default" disabled={isSubmitting} onClick={() => setShowReviewModal(false)}>Back to edit</Button><Button onClick={handleSubmitUpload} loading={isSubmitting}>Submit syllabus</Button></div>
+        <p className="upload-dialog-note">{isCollegeRequest ? "Your college request and syllabus will be sent for review together." : "Your syllabus will be reviewed before publishing."}</p>
+        <div className="upload-dialog-actions"><Button variant="default" disabled={isSubmitting} onClick={() => setShowReviewModal(false)}>Back to edit</Button><Button onClick={handleSubmitUpload} loading={isSubmitting}>{isCollegeRequest ? "Submit college and syllabus" : "Submit syllabus"}</Button></div>
       </Modal>
-      <Modal opened={showSuccessModal} onClose={() => { setShowSuccessModal(false); resetForm(); }} title="Syllabus submitted" centered classNames={{ body: "upload-dialog", title: "upload-dialog-title" }}>
-        <p className="upload-success-copy">Thanks for sharing. Your syllabus is waiting for approval.</p>
-        <div className="upload-dialog-actions"><Button variant="default" onClick={() => navigate("/")}>Go home</Button><Button onClick={() => { setShowSuccessModal(false); resetForm(); }}>Upload another</Button></div>
+      <Modal opened={showSuccessModal} onClose={finishUpload} title={isCollegeRequest ? "College request and syllabus submitted" : "Syllabus submitted"} centered classNames={{ body: "upload-dialog", title: "upload-dialog-title" }}>
+        <p className="upload-success-copy">{isCollegeRequest ? "Your college request and syllabus are waiting for approval." : "Thanks for sharing. Your syllabus is waiting for approval."}</p>
+        <div className="upload-dialog-actions"><Button variant="default" onClick={() => navigate("/")}>Go home</Button><Button onClick={finishUpload}>Upload another</Button></div>
       </Modal>
       <Modal opened={TOSopened} onClose={closeTOS} title="" size="lg"><TermsOfService ismodal /></Modal>
       <Modal opened={GuidelinesOpened} onClose={closeG} title="" size="lg"><GuidelinesPage ismodal /></Modal>

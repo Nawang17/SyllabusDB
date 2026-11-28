@@ -55,6 +55,7 @@ export default function AllCollegesPage({ initialColleges }) {
     <main className="all-colleges-page">
       <header className="acp-header">
         <h1>All colleges</h1>
+        <Link className="acp-primary" to="/requestcollege">Request a college</Link>
       </header>
 
       <div className="acp-toolbar" role="search" aria-label="Find colleges">
@@ -94,8 +95,10 @@ export default function AllCollegesPage({ initialColleges }) {
           {filtered.length === 0 ? (
             <div className="acp-message">
               <h2>{hasFilters ? "No colleges found" : "No colleges listed yet"}</h2>
-              <p>{hasFilters ? "Try a different name or location." : "Help add the first college."}</p>
-              {hasFilters ? <button className="acp-primary" onClick={resetFilters}>Clear search</button> : <Link className="acp-primary" to="/requestcollege">Request a college</Link>}
+              {hasFilters && <>
+                <p>Try a different name or location.</p>
+                <button className="acp-primary" onClick={resetFilters}>Clear search</button>
+              </>}
             </div>
           ) : (
                   <ul className="acp-college-list" aria-label="Colleges">
@@ -131,7 +134,6 @@ export default function AllCollegesPage({ initialColleges }) {
                     ))}
                   </ul>
           )}
-          {(colleges.length > 0 || hasFilters) && <div className="acp-request">Missing your college? <Link to="/requestcollege">Request it</Link></div>}
         </>
       )}
     </main>

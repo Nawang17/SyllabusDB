@@ -4,14 +4,12 @@ import {
   collectionGroup,
   getDocs,
   doc,
-  updateDoc,
   deleteDoc,
   getDoc,
   collection,
   query,
   where,
   increment,
-  setDoc,
   serverTimestamp,
   runTransaction,
   getDocsFromServer,
@@ -20,7 +18,8 @@ import {
 import { ref as storageRef, deleteObject } from "firebase/storage";
 import "./AdminApprovalPage.css";
 import { onAuthStateChanged } from "firebase/auth";
-import { useNavigate } from "../../lib/navigation.jsx";
+import { Link, useNavigate } from "../../lib/navigation.jsx";
+import { deleteEmptyCollege } from "./adminColleges.js";
 import { Button, Modal, TextInput, Select, Alert } from "../../components/ui/controls.jsx";
 import { normalizeCourseCode } from "../../utils/courseCode.js";
 import { COURSE_TERMS, validateSyllabusEdit, applyPendingSyllabusEdit, cleanupEmptySourceCourse } from "../../utils/adminSyllabusEdit.js";
@@ -40,13 +39,18 @@ export default function AdminApprovalPage() {
   const [pageError, setPageError] = useState("");
   const [busyItems, setBusyItems] = useState({});
   const [editingCollege, setEditingCollege] = useState(null);
-  const [collegeDraft, setCollegeDraft] = useState({ name: "", city: "", state: "" });
+  const [collegeDraft, setCollegeDraft] = useState({ name: "", city: "", state: "", image_url: "" });
   const [savingCollege, setSavingCollege] = useState(false);
   const [collegeEditError, setCollegeEditError] = useState("");
 
   const openCollegeEditor = (college) => {
     setCollegeEditError("");
-    setCollegeDraft({ name: college.name || "", city: college.city || "", state: college.state || "" });
+    setCollegeDraft({
+      name: college.name || "",
+      city: college.city || "",
+      state: college.state || "",
+      image_url: college.image_url || "",
+    });
     setEditingCollege(college);
   };
 
@@ -209,10 +213,18 @@ export default function AdminApprovalPage() {
       return;
 
     const collegeRef = doc(db, "colleges", id);
-    const collegeSnap = await getDoc(collegeRef);
-    const data = collegeSnap.data();
-
-    await updateDoc(collegeRef, { approved: true });
+    const data = await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(collegeRef);
+      const college = snapshot.data();
+      if (!college || college.approved !== false || college.deleting) {
+        throw new Error("This college request is unavailable.");
+      }
+      if (!(college.approvedSyllabiTotal > 0)) {
+        throw new Error("Approve a syllabus for this college before publishing it.");
+      }
+      transaction.update(collegeRef, { approved: true });
+      return college;
+    });
     setCollegeRequests((prev) => prev.filter((c) => c.id !== id));
 
     const email = await shouldNotifyUser(data.owner);
@@ -239,10 +251,7 @@ export default function AdminApprovalPage() {
       return;
 
     const collegeRef = doc(db, "colleges", id);
-    const collegeSnap = await getDoc(collegeRef);
-    const data = collegeSnap.data();
-
-    await deleteDoc(collegeRef);
+    const data = await deleteEmptyCollege(collegeRef);
     setCollegeRequests((prev) => prev.filter((c) => c.id !== id));
 
     const email = await shouldNotifyUser(data.owner);
@@ -391,26 +400,27 @@ export default function AdminApprovalPage() {
     if (!window.confirm("Are you sure you want to approve this syllabus?"))
       return;
 
-    await updateDoc(ref, { approved: true });
-
     const courseRef = doc(db, "colleges", collegeId, "courses", courseId);
-    await updateDoc(courseRef, {
-      approved: true,
-      approvedSyllabiCount: increment(1),
-    });
     const collegeRef = doc(db, "colleges", collegeId);
-    await updateDoc(collegeRef, {
-      approvedSyllabiTotal: increment(1),
-    });
-
-    await setDoc(
-      doc(db, "stats", "global"),
-      {
+    const approvedSyllabiTotal = await runTransaction(db, async (transaction) => {
+      const college = await transaction.get(collegeRef);
+      const syllabus = await transaction.get(ref);
+      if (!college.exists() || college.data().deleting || !syllabus.exists() || syllabus.data().approved !== false) {
+        throw new Error("This upload is unavailable or has already been reviewed.");
+      }
+      const total = (college.data().approvedSyllabiTotal || 0) + 1;
+      transaction.update(ref, { approved: true });
+      transaction.update(courseRef, { approved: true, approvedSyllabiCount: increment(1) });
+      transaction.update(collegeRef, { approvedSyllabiTotal: total });
+      transaction.set(doc(db, "stats", "global"), {
         total_syllabi: increment(1),
         updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
+      }, { merge: true });
+      return total;
+    });
+    setCollegeRequests((previous) => previous.map((college) =>
+      college.id === collegeId ? { ...college, approvedSyllabiTotal } : college,
+    ));
     setSyllabi((prev) => prev.filter((s) => s.ref.path !== ref.path));
 
     const email = await shouldNotifyUser(owner);
@@ -498,6 +508,7 @@ export default function AdminApprovalPage() {
       <header className="admin-page-header">
         <div><p className="admin-eyebrow">SYLLABUSDB ADMIN</p>
       </div>
+        <Link to="/admin/colleges">Manage colleges</Link>
         <span className="admin-pending-count">{syllabi.length} pending uploads</span>
       </header>
       {notice && <Alert color="green" withCloseButton onClose={() => setNotice("")} role="status">{notice}</Alert>}
@@ -654,9 +665,8 @@ export default function AdminApprovalPage() {
             collegeRequests.map((college) => (
               <div key={college.id} className="college-request-card">
                 <h4>{college.name}</h4>
-                <p>
-                  🏙️ {college.city}, {college.state}
-                </p>
+                {(college.city || college.state) && <p>{[college.city, college.state].filter(Boolean).join(", ")}</p>}
+                {!(college.approvedSyllabiTotal > 0) && <p>Approve a syllabus to publish this college.</p>}
                 {college.message && <p>📩 "{college.message}"</p>}
                 <div className="syllabus-actions">
                   <Button
@@ -667,7 +677,7 @@ export default function AdminApprovalPage() {
                     Edit details
                   </Button>
                   <Button
-                    disabled={busyItems[`college:${college.id}`]}
+                    disabled={busyItems[`college:${college.id}`] || !(college.approvedSyllabiTotal > 0)}
                     onClick={() => performAction(`college:${college.id}`, () => approveCollege(college.id))}
                     color="green"
                   >
@@ -708,17 +718,21 @@ export default function AdminApprovalPage() {
             <div className="admin-edit-grid">
               <TextInput
                 label="City"
-                required
                 value={collegeDraft.city}
                 onChange={(event) => setCollegeDraft({ ...collegeDraft, city: event.target.value })}
               />
               <TextInput
                 label="State"
-                required
                 value={collegeDraft.state}
                 onChange={(event) => setCollegeDraft({ ...collegeDraft, state: event.target.value })}
               />
             </div>
+            <TextInput
+              label="Image URL"
+              inputMode="url"
+              value={collegeDraft.image_url}
+              onChange={(event) => setCollegeDraft({ ...collegeDraft, image_url: event.target.value })}
+            />
           </fieldset>
           <div className="admin-edit-actions">
             <Button variant="default" disabled={savingCollege} onClick={() => setEditingCollege(null)}>Cancel</Button>

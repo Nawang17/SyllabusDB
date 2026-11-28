@@ -8,12 +8,10 @@ test("college editing trims details and preserves spelling and punctuation", () 
   }), { name: "St. John's University", city: "New York", state: "NY" });
 });
 
-test("college editing requires a name, city and state", () => {
-  const valid = { name: "Example College", city: "New York", state: "NY" };
-  for (const field of ["name", "city", "state"]) {
-    assert.throws(() => validateCollegeEdit({ ...valid, [field]: "  " }), /Enter the college name, city, and state/);
-  }
-  assert.throws(() => validateCollegeEdit({ ...valid, name: "---" }), /document ID/);
+test("college editing requires a usable name and accepts missing location details", () => {
+  assert.deepEqual(validateCollegeEdit({ name: "Example College" }), { name: "Example College", city: "", state: "" });
+  assert.throws(() => validateCollegeEdit({ name: " " }), /Enter the college name/);
+  assert.throws(() => validateCollegeEdit({ name: "---" }), /document ID/);
 });
 
 test("college IDs follow the existing college request naming rule", () => {
@@ -21,7 +19,7 @@ test("college IDs follow the existing college request naming rule", () => {
   assert.equal(generateCollegeId("New   York -- University"), "new-york-university");
 });
 
-test("college save updates the original document with only name, city and state", async () => {
+test("college save updates editable fields and can clear the image URL", async () => {
   const collegeRef = { path: "colleges/original-id" };
   const original = { approved: false, owner: "student", createdAt: "timestamp", approvedSyllabiTotal: 5 };
   const writes = [];
@@ -31,8 +29,8 @@ test("college save updates the original document with only name, city and state"
       return { exists: () => true, data: () => original };
     },
     update(...args) { writes.push(args); },
-  }, collegeRef, { name: "Corrected College", city: "Albany", state: "NY", owner: "must-not-write", approved: true });
-  assert.deepEqual(writes, [[collegeRef, { name: "Corrected College", city: "Albany", state: "NY" }]]);
+  }, collegeRef, validateCollegeEdit({ name: "Corrected College", city: "Albany", state: "NY", image_url: "  " }));
+  assert.deepEqual(writes, [[collegeRef, { name: "Corrected College", city: "Albany", state: "NY", image_url: null }]]);
 });
 
 test("college save refuses deleted or already approved requests without writes", async () => {
@@ -75,9 +73,11 @@ const renamedDetails = { name: "New Name", city: "Albany", state: "NY" };
 
 test("college rename moves all supplied courses and syllabi with owners and metadata intact", async () => {
   const f = renameFixture();
-  await applyPendingCollegeEdit(f.transaction, f.source, renamedDetails, f);
+  const imageUrl = "https://example.com/image.jpg";
+  const details = validateCollegeEdit({ ...renamedDetails, image_url: ` ${imageUrl} ` });
+  await applyPendingCollegeEdit(f.transaction, f.source, details, f);
   assert.deepEqual(f.writes, [
-    ["set", f.destination, { ...f.records.get(f.source.path), ...renamedDetails }],
+    ["set", f.destination, { ...f.records.get(f.source.path), ...renamedDetails, image_url: imageUrl }],
     ...f.documents.flatMap((child) => [
       ["set", child.destination, f.records.get(child.source.path)],
       ["delete", child.source],

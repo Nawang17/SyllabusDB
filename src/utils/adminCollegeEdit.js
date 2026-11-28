@@ -8,15 +8,16 @@ export function generateCollegeId(name) {
 export function validateCollegeEdit(draft) {
   const details = {
     name: draft.name.trim(),
-    city: draft.city.trim(),
-    state: draft.state.trim(),
+    city: (draft.city ?? "").trim(),
+    state: (draft.state ?? "").trim(),
   };
-  if (!details.name || !details.city || !details.state) {
-    throw new Error("Enter the college name, city, and state.");
+  if (!details.name) {
+    throw new Error("Enter the college name.");
   }
   if (!generateCollegeId(details.name)) {
     throw new Error("The college name must contain letters or numbers to form a document ID.");
   }
+  if (draft.image_url !== undefined) details.image_url = draft.image_url?.trim() || null;
   return details;
 }
 
@@ -41,6 +42,7 @@ export async function applyPendingCollegeEdit(transaction, collegeRef, details, 
     city: details.city,
     state: details.state,
   };
+  if (details.image_url !== undefined) changes.image_url = details.image_url;
   if (!moving) {
     transaction.update(collegeRef, changes);
     return;

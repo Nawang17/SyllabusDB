@@ -26,6 +26,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TakedownRouteImport } from './routes/takedown'
 import { Route as TermsofserviceRouteImport } from './routes/termsofservice'
 import { Route as UploadSyllabusRouteImport } from './routes/uploadSyllabus'
+import { Route as AdminCollegesRouteImport } from './routes/admin_.colleges'
 import { Route as CollegeCollegeIdRouteImport } from './routes/college.$collegeId'
 import { Route as SitemapsPagesRouteImport } from './routes/sitemaps.pages'
 import { Route as UploadSyllabusCollegeNameRouteImport } from './routes/uploadSyllabus.$collegeName'
@@ -120,6 +121,11 @@ const UploadSyllabusRoute = UploadSyllabusRouteImport.update({
   path: '/uploadSyllabus',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminCollegesRoute = AdminCollegesRouteImport.update({
+  id: '/admin_/colleges',
+  path: '/admin/colleges',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CollegeCollegeIdRoute = CollegeCollegeIdRouteImport.update({
   id: '/college/$collegeId',
   path: '/college/$collegeId',
@@ -187,6 +193,7 @@ export interface FileRoutesByFullPath {
   '/takedown': typeof TakedownRoute
   '/termsofservice': typeof TermsofserviceRoute
   '/uploadSyllabus': typeof UploadSyllabusRouteWithChildren
+  '/admin/colleges': typeof AdminCollegesRoute
   '/college/$collegeId': typeof CollegeCollegeIdRoute
   '/sitemaps/pages': typeof SitemapsPagesRoute
   '/uploadSyllabus/$collegeName': typeof UploadSyllabusCollegeNameRoute
@@ -214,6 +221,7 @@ export interface FileRoutesByTo {
   '/takedown': typeof TakedownRoute
   '/termsofservice': typeof TermsofserviceRoute
   '/uploadSyllabus': typeof UploadSyllabusRouteWithChildren
+  '/admin/colleges': typeof AdminCollegesRoute
   '/college/$collegeId': typeof CollegeCollegeIdRoute
   '/sitemaps/pages': typeof SitemapsPagesRoute
   '/uploadSyllabus/$collegeName': typeof UploadSyllabusCollegeNameRoute
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/takedown': typeof TakedownRoute
   '/termsofservice': typeof TermsofserviceRoute
   '/uploadSyllabus': typeof UploadSyllabusRouteWithChildren
+  '/admin_/colleges': typeof AdminCollegesRoute
   '/college/$collegeId': typeof CollegeCollegeIdRoute
   '/sitemaps/pages': typeof SitemapsPagesRoute
   '/uploadSyllabus/$collegeName': typeof UploadSyllabusCollegeNameRoute
@@ -271,6 +280,7 @@ export interface FileRouteTypes {
     | '/takedown'
     | '/termsofservice'
     | '/uploadSyllabus'
+    | '/admin/colleges'
     | '/college/$collegeId'
     | '/sitemaps/pages'
     | '/uploadSyllabus/$collegeName'
@@ -298,6 +308,7 @@ export interface FileRouteTypes {
     | '/takedown'
     | '/termsofservice'
     | '/uploadSyllabus'
+    | '/admin/colleges'
     | '/college/$collegeId'
     | '/sitemaps/pages'
     | '/uploadSyllabus/$collegeName'
@@ -325,6 +336,7 @@ export interface FileRouteTypes {
     | '/takedown'
     | '/termsofservice'
     | '/uploadSyllabus'
+    | '/admin_/colleges'
     | '/college/$collegeId'
     | '/sitemaps/pages'
     | '/uploadSyllabus/$collegeName'
@@ -353,6 +365,7 @@ export interface RootRouteChildren {
   TakedownRoute: typeof TakedownRoute
   TermsofserviceRoute: typeof TermsofserviceRoute
   UploadSyllabusRoute: typeof UploadSyllabusRouteWithChildren
+  AdminCollegesRoute: typeof AdminCollegesRoute
   CollegeCollegeIdRoute: typeof CollegeCollegeIdRoute
   SitemapsPagesRoute: typeof SitemapsPagesRoute
   SitemapsSubjectsCollegeIdRoute: typeof SitemapsSubjectsCollegeIdRoute
@@ -483,6 +496,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UploadSyllabusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/colleges': {
+      id: '/admin_/colleges'
+      path: '/admin/colleges'
+      fullPath: '/admin/colleges'
+      preLoaderRoute: typeof AdminCollegesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/college/$collegeId': {
       id: '/college/$collegeId'
       path: '/college/$collegeId'
@@ -572,6 +592,7 @@ const rootRouteChildren: RootRouteChildren = {
   TakedownRoute: TakedownRoute,
   TermsofserviceRoute: TermsofserviceRoute,
   UploadSyllabusRoute: UploadSyllabusRouteWithChildren,
+  AdminCollegesRoute: AdminCollegesRoute,
   CollegeCollegeIdRoute: CollegeCollegeIdRoute,
   SitemapsPagesRoute: SitemapsPagesRoute,
   SitemapsSubjectsCollegeIdRoute: SitemapsSubjectsCollegeIdRoute,

@@ -28,6 +28,7 @@
 .all-colleges-page .acp-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 1rem;
   margin-bottom: 1.5rem;
@@ -209,25 +210,6 @@
 
 .all-colleges-page .acp-chevron {
   color: var(--muted-foreground);
-}
-
-.all-colleges-page .acp-request {
-  margin-top: 2rem;
-  padding: 1.25rem 0;
-  border-top: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: .9rem;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem;
-}
-
-.all-colleges-page .acp-request a {
-  color: var(--link);
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
 }
 
 .all-colleges-page .acp-message {
